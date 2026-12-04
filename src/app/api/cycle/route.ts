@@ -67,11 +67,19 @@ export async function GET(request: Request) {
       winner_score: cycle.status === "closed" && existingResult ? existingResult.winner_score : winnerScore,
       loser_score: cycle.status === "closed" && existingResult ? existingResult.loser_score : loserScore,
       score_diff: cycle.status === "closed" && existingResult ? existingResult.score_diff : scoreDiff,
-      selected_punishment_id: existingResult?.selected_punishment_id || null,
+      punishment_name: existingResult?.punishment_name || null,
+      punishment_description: existingResult?.punishment_description || null,
       closed_at: existingResult?.closed_at || new Date().toISOString(),
     };
 
-    const selectedPunishment = punishments.find((p) => p.id === liveResult.selected_punishment_id) || null;
+    const selectedPunishment = existingResult?.punishment_name
+      ? {
+          id: 0,
+          name: existingResult.punishment_name,
+          description: existingResult.punishment_description || "",
+          active: false,
+        }
+      : null;
 
     const players = [
       { id: u1?.id, name: u1?.name, score: score1, gender: u1?.gender },
@@ -165,7 +173,8 @@ export async function POST(request: Request) {
         winner_score: Math.max(score1, score2),
         loser_score: Math.min(score1, score2),
         score_diff: Math.abs(score1 - score2),
-        selected_punishment_id: null,
+        punishment_name: null,
+        punishment_description: null,
         closed_at: new Date().toISOString(),
       };
 
@@ -202,6 +211,8 @@ export async function POST(request: Request) {
       const score2 = u2 ? (summaries[u2.id]?.total || 0) : 0;
       const isTie = score1 === score2;
 
+      const selected = punishments.find((p) => p.id === pId) || null;
+
       const result: CycleResult = {
         cycle_id: targetCycleId,
         winner_user_id: isTie ? null : (score1 > score2 ? u1?.id : u2?.id) || null,
@@ -209,15 +220,14 @@ export async function POST(request: Request) {
         winner_score: Math.max(score1, score2),
         loser_score: Math.min(score1, score2),
         score_diff: Math.abs(score1 - score2),
-        selected_punishment_id: pId,
+        punishment_name: selected?.name || null,
+        punishment_description: selected?.description || null,
         closed_at: existingResult?.closed_at || new Date().toISOString(),
       };
 
       if (dataStore.saveCycleResult) {
         await dataStore.saveCycleResult(result);
       }
-
-      const selected = punishments.find((p) => p.id === pId) || null;
 
       return jsonResponse({
         success: true,

@@ -38,7 +38,8 @@ interface CycleResultData {
     winner_score: number;
     loser_score: number;
     score_diff: number;
-    selected_punishment_id?: string | null;
+    punishment_name?: string | null;
+    punishment_description?: string | null;
     closed_at: string;
   };
   winnerUser?: { id: string | number; name: string; gender?: string } | null;

@@ -117,7 +117,8 @@ export interface CycleResult {
   winner_score: number;
   loser_score: number;
   score_diff: number;
-  selected_punishment_id?: number | null;
+  punishment_name?: string | null;
+  punishment_description?: string | null;
   closed_at: string;
 }
 

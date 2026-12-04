@@ -462,5 +462,73 @@ describe("domain utilities", () => {
       expect(importedPair).toBeDefined();
       expect(importedPair.name).toBeUndefined();
     });
+
+    test("getCycleHistory uses cycle_results punishment snapshot when punishment is deleted", async () => {
+      const { SupabaseStore } = await import("@/services/supabaseStore");
+      const store = new SupabaseStore();
+
+      (store as any).client = {
+        from: (table: string) => {
+          if (table === "cycles") {
+            return {
+              select: () => ({
+                order: () => ({
+                  range: async () => ({
+                    data: [
+                      {
+                        id: 10,
+                        name: "November 2026",
+                        start_date: "2026-11-01",
+                        end_date: "2026-11-30",
+                        status: "closed",
+                        winner_user_id: 2,
+                      },
+                    ],
+                    count: 1,
+                    error: null,
+                  }),
+                }),
+              }),
+            };
+          }
+          if (table === "cycle_results") {
+            return {
+              select: () => ({
+                in: async () => ({
+                  data: [
+                    {
+                      cycle_id: 10,
+                      winner_user_id: 2,
+                      loser_user_id: 3,
+                      winner_score: 840,
+                      loser_score: 820,
+                      score_diff: 20,
+                      punishment_name: "Treat Coffee (3x)",
+                      punishment_description: "Buy favorite coffee 3 times",
+                    },
+                  ],
+                  error: null,
+                }),
+              }),
+            };
+          }
+          return {
+            select: () => ({ order: async () => ({ data: [], error: null }) }),
+          };
+        },
+      };
+
+      const history = await store.getCycleHistory(1, 3, {
+        preloadedUsers: [
+          { id: 2, name: "Stevan", role: "user", active: true },
+          { id: 3, name: "Via", role: "user", active: true },
+        ],
+        preloadedPunishments: [],
+      });
+
+      expect(history.items).toHaveLength(1);
+      expect(history.items[0].punishment_name).toBe("Treat Coffee (3x)");
+      expect(history.items[0].winner_name).toBe("Stevan");
+    });
   });
 });

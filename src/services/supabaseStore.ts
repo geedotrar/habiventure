@@ -649,21 +649,49 @@ export class SupabaseStore implements AppDataStore {
     const totalPages = Math.max(1, Math.ceil(total / limitNum));
     const cycleIds = cyclesData.map((c) => c.id);
 
-    const [allUsers, resultsData, punishmentsData] = await Promise.all([
+    const [allUsers, initialResultsData] = await Promise.all([
       options?.preloadedUsers ? Promise.resolve(options.preloadedUsers) : this.getUsers(),
       cycleIds.length > 0
         ? this.client
           .from("cycle_results")
-          .select("cycle_id, winner_user_id, loser_user_id, winner_score, loser_score, score_diff, selected_punishment_id")
+          .select("cycle_id, winner_user_id, loser_user_id, winner_score, loser_score, score_diff, punishment_name, punishment_description")
           .in("cycle_id", cycleIds)
-        : Promise.resolve({ data: [] }),
-      options?.preloadedPunishments ? Promise.resolve(options.preloadedPunishments) : this.getPunishments(),
+        : Promise.resolve({ data: [], error: null }),
     ]);
 
-    const results = resultsData.data || [];
+    type CycleResultHistoryRow = {
+      cycle_id: number;
+      winner_user_id: number | null;
+      loser_user_id: number | null;
+      winner_score: number;
+      loser_score: number;
+      score_diff: number;
+      punishment_name: string | null;
+      punishment_description: string | null;
+      selected_punishment_id?: number | null;
+    };
+
+    let results: CycleResultHistoryRow[] = (initialResultsData.data || []) as CycleResultHistoryRow[];
+    let punishmentMap = new Map<number, Punishment>();
+
+    if (initialResultsData.error && cycleIds.length > 0) {
+      const [legacyResults, punishmentsData] = await Promise.all([
+        this.client
+          .from("cycle_results")
+          .select("cycle_id, winner_user_id, loser_user_id, winner_score, loser_score, score_diff, selected_punishment_id")
+          .in("cycle_id", cycleIds),
+        options?.preloadedPunishments ? Promise.resolve(options.preloadedPunishments) : this.getPunishments(),
+      ]);
+      punishmentMap = new Map(punishmentsData.map((p) => [p.id, p]));
+      results = (legacyResults.data || []).map((r) => ({
+        ...r,
+        punishment_name: null,
+        punishment_description: null,
+      }));
+    }
+
     const resultMap = new Map(results.map((r) => [r.cycle_id, r]));
     const userMap = new Map(allUsers.map((u) => [u.id, u]));
-    const punishmentMap = new Map(punishmentsData.map((p) => [p.id, p]));
 
     const items: CycleHistoryItem[] = cyclesData.map((c) => {
       const res = resultMap.get(c.id);
@@ -688,7 +716,7 @@ export class SupabaseStore implements AppDataStore {
         loser_name: loser?.name || null,
         loser_score: res?.loser_score ?? 0,
         score_diff: scoreDiff,
-        punishment_name: punishment?.name || null,
+        punishment_name: res?.punishment_name || punishment?.name || null,
         isTie,
       };
     });
@@ -913,21 +941,30 @@ export class SupabaseStore implements AppDataStore {
 
   async saveCycleResult(result: CycleResult): Promise<void> {
     try {
-      await Promise.all([
+      const basePayload = {
+        cycle_id: result.cycle_id,
+        winner_user_id: result.winner_user_id,
+        loser_user_id: result.loser_user_id,
+        winner_score: result.winner_score,
+        loser_score: result.loser_score,
+        score_diff: result.score_diff,
+        closed_at: result.closed_at || new Date().toISOString(),
+      };
+
+      const [upsertRes] = await Promise.all([
         this.client.from("cycle_results").upsert({
-          cycle_id: result.cycle_id,
-          winner_user_id: result.winner_user_id,
-          loser_user_id: result.loser_user_id,
-          winner_score: result.winner_score,
-          loser_score: result.loser_score,
-          score_diff: result.score_diff,
-          selected_punishment_id: result.selected_punishment_id || null,
-          closed_at: result.closed_at || new Date().toISOString(),
+          ...basePayload,
+          punishment_name: result.punishment_name ?? null,
+          punishment_description: result.punishment_description ?? null,
         }),
         this.client.from("cycles").update({
           winner_user_id: result.winner_user_id,
         }).eq("id", result.cycle_id),
       ]);
+
+      if (upsertRes.error) {
+        await this.client.from("cycle_results").upsert(basePayload);
+      }
     } catch (e: unknown) {
       console.warn("Could not save to cycle_results table:", e instanceof Error ? e.message : e);
     }
@@ -1045,7 +1082,7 @@ export class SupabaseStore implements AppDataStore {
     daily_logs: ["id", "date", "user_id", "task_id", "status", "completed_at", "created_at"],
     score_events: ["id", "cycle_id", "user_id", "date", "type", "points", "reason", "metadata", "created_at"],
     punishments: ["id", "name", "description", "active", "created_at"],
-    cycle_results: ["cycle_id", "winner_user_id", "loser_user_id", "winner_score", "loser_score", "score_diff", "selected_punishment_id", "closed_at"],
+    cycle_results: ["cycle_id", "winner_user_id", "loser_user_id", "winner_score", "loser_score", "score_diff", "punishment_name", "punishment_description", "closed_at"],
     decision_wheel_options: ["id", "name", "created_at"],
   };
 
